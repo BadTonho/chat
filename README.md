@@ -34,7 +34,7 @@ No app, conecte a `ws://127.0.0.1:9000/c/teste/ws`.
 Com os dois workflows na branch padrão, abra **Actions**, escolha o workflow e clique em **Run workflow**. Selecione a branch que quer compilar. [Documentação do GitHub Actions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
 - [**CI Windows**](.github/workflows/windows.yml) roda os testes e disponibiliza o instalador Windows x64 em **Artifacts**, com o nome `chat-reader-windows-x64`.
-- [**Release Windows em rascunho**](.github/workflows/release-draft.yml) roda os mesmos testes, gera um instalador com atualização automática habilitada e o anexa a um rascunho em **Releases**. A tag vem de `src-tauri/tauri.conf.json`, por exemplo `v0.1.0`. A automação para se essa tag ou um release da mesma versão já existir. Revise o instalador e as notas antes de publicar manualmente.
+- [**Release Windows em rascunho**](.github/workflows/release-draft.yml) roda os mesmos testes, gera um instalador com atualização automática habilitada e o anexa a um rascunho em **Releases**. A tag vem de `src-tauri/tauri.conf.json`, por exemplo `v1.0.0`. A automação para se essa tag ou um release da mesma versão já existir. Revise o instalador e as notas antes de publicar manualmente.
 
 ## Atualização automática
 
