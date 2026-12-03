@@ -1,8 +1,15 @@
+use crate::{UpdateAction, UpdateStatus};
 use reqwest::{Client, StatusCode, redirect::Policy};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{fs, io::Write, process::Command, time::Duration};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::Path,
+    process::Command,
+    time::Duration,
+};
 use tauri::{AppHandle, Manager};
 use url::Url;
 
@@ -55,20 +62,43 @@ fn digest_matches(actual: &[u8], expected: &str) -> bool {
             })
 }
 
-pub fn check_on_startup(app: &AppHandle) {
-    let Some(repo) = option_env!("CHAT_READER_UPDATE_REPOSITORY").filter(|repo| !repo.is_empty())
-    else {
-        return;
+fn cached_installer_matches(path: &Path, asset: &Asset, expected_hash: &str) -> io::Result<bool> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
     };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(error) = install_latest(&app, repo).await {
-            eprintln!("Falha na atualização: {error}");
+    if file.metadata()?.len() != asset.size {
+        return Ok(false);
+    }
+    let mut hash = Sha256::new();
+    let mut file = file.take(asset.size + 1);
+    let mut chunk = [0; 16 * 1024];
+    let mut bytes = 0;
+    loop {
+        let count = file.read(&mut chunk)?;
+        if count == 0 {
+            break;
         }
-    });
+        bytes += count as u64;
+        hash.update(&chunk[..count]);
+    }
+    Ok(bytes == asset.size && digest_matches(hash.finalize().as_ref(), expected_hash))
 }
 
-async fn install_latest(app: &AppHandle, repo: &str) -> UpdateResult<()> {
+fn should_install(action: UpdateAction, cached: bool) -> bool {
+    match action {
+        UpdateAction::Startup => cached,
+        UpdateAction::Check => false,
+        UpdateAction::Install => true,
+    }
+}
+
+pub(super) async fn run(app: &AppHandle, action: UpdateAction) -> UpdateResult<UpdateStatus> {
+    let Some(repo) = option_env!("CHAT_READER_UPDATE_REPOSITORY").filter(|repo| !repo.is_empty())
+    else {
+        return Ok(UpdateStatus::Unavailable);
+    };
     let client = Client::builder()
         .https_only(true)
         .user_agent("Chat-Reader")
@@ -96,18 +126,13 @@ async fn install_latest(app: &AppHandle, repo: &str) -> UpdateResult<()> {
         .send()
         .await?;
     if response.status() == StatusCode::NOT_FOUND {
-        return Ok(());
+        return Ok(UpdateStatus::Current);
     }
     let release: Release = response.error_for_status()?.json().await?;
     let Some((asset, expected_hash)) = release.update_for(&app.package_info().version) else {
-        return Ok(());
+        return Ok(UpdateStatus::Current);
     };
 
-    let mut url = Url::parse(&format!("https://github.com/{repo}/releases/download/"))?;
-    url.path_segments_mut()
-        .expect("URL base do GitHub")
-        .pop_if_empty()
-        .extend([release.tag_name.as_str(), INSTALLER]);
     let cache = app.path().app_cache_dir()?.join("updates");
     fs::create_dir_all(&cache)?;
     let lock = fs::OpenOptions::new()
@@ -118,8 +143,40 @@ async fn install_latest(app: &AppHandle, repo: &str) -> UpdateResult<()> {
         .open(cache.join("update.lock"))?;
     lock.try_lock()?;
 
+    let installer = cache.join(INSTALLER);
+    let cached = cached_installer_matches(&installer, asset, expected_hash)?;
+    if !cached {
+        let mut url = Url::parse(&format!("https://github.com/{repo}/releases/download/"))?;
+        url.path_segments_mut()
+            .expect("URL base do GitHub")
+            .pop_if_empty()
+            .extend([release.tag_name.as_str(), INSTALLER]);
+        download_installer(&client, url, asset, expected_hash, &installer).await?;
+    }
+
+    if should_install(action, cached) {
+        Command::new(&installer)
+            .args(["/P", "/R", "/UPDATE"])
+            .spawn()?;
+        app.exit(0);
+        return Ok(UpdateStatus::Installing);
+    }
+
+    Ok(UpdateStatus::Ready {
+        version: release.tag_name,
+    })
+}
+
+async fn download_installer(
+    client: &Client,
+    url: Url,
+    asset: &Asset,
+    expected_hash: &str,
+    installer: &Path,
+) -> UpdateResult<()> {
     let mut download = client.get(url).send().await?.error_for_status()?;
-    let mut file = tempfile::NamedTempFile::new_in(&cache)?;
+    let mut file =
+        tempfile::NamedTempFile::new_in(installer.parent().expect("pasta do instalador"))?;
     let mut hash = Sha256::new();
     let mut bytes = 0;
     while let Some(chunk) = download.chunk().await? {
@@ -134,12 +191,7 @@ async fn install_latest(app: &AppHandle, repo: &str) -> UpdateResult<()> {
         return Err("O instalador não corresponde ao SHA-256 do GitHub".into());
     }
 
-    let installer = cache.join(INSTALLER);
-    drop(file.persist(&installer)?);
-    Command::new(&installer)
-        .args(["/P", "/R", "/UPDATE"])
-        .spawn()?;
-    app.exit(0);
+    file.persist(installer)?;
     Ok(())
 }
 
@@ -152,6 +204,34 @@ mod tests {
         let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         assert!(digest_matches(Sha256::digest(b"abc").as_ref(), expected));
         assert!(!digest_matches(Sha256::digest(b"abd").as_ref(), expected));
+    }
+
+    #[test]
+    fn checks_the_cached_installer_before_reusing_it() {
+        let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let asset = Asset {
+            name: INSTALLER.into(),
+            digest: None,
+            size: 3,
+        };
+        let cache = tempfile::tempdir().unwrap();
+        let installer = cache.path().join(INSTALLER);
+        assert!(!cached_installer_matches(&installer, &asset, expected).unwrap());
+        fs::write(&installer, b"abc").unwrap();
+        assert!(cached_installer_matches(&installer, &asset, expected).unwrap());
+        fs::write(&installer, b"abd").unwrap();
+        assert!(!cached_installer_matches(&installer, &asset, expected).unwrap());
+        fs::write(&installer, b"ab").unwrap();
+        assert!(!cached_installer_matches(&installer, &asset, expected).unwrap());
+    }
+
+    #[test]
+    fn defers_background_downloads_to_the_next_startup() {
+        assert!(!should_install(UpdateAction::Startup, false));
+        assert!(should_install(UpdateAction::Startup, true));
+        assert!(!should_install(UpdateAction::Check, true));
+        assert!(should_install(UpdateAction::Install, true));
+        assert!(should_install(UpdateAction::Install, false));
     }
 
     #[test]

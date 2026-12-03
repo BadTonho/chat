@@ -191,5 +191,40 @@ window.addEventListener("keydown", async (e) => {
   if (e.key === "Escape" && overlay) $("overlay").click();
 });
 
+// ---- atualizações ----
+const updateButton = $("update-button");
+const updateStatus = $("update-status");
+let updateReady = false;
+
+async function appUpdate(action) {
+  updateButton.disabled = true;
+  updateStatus.textContent = action === "install" ? "Iniciando a instalação…" : "Verificando atualizações…";
+  try {
+    const result = await invoke("app_update", { action });
+    updateReady = result.status === "ready";
+    switch (result.status) {
+      case "ready":
+        updateStatus.textContent = `${result.version} pronta para instalar na próxima abertura.`;
+        break;
+      case "current":
+        updateStatus.textContent = action === "startup" ? "" : "Nenhuma atualização disponível.";
+        break;
+      case "unavailable":
+        updateStatus.textContent = "Atualizações indisponíveis nesta compilação.";
+        return;
+      case "installing":
+        updateStatus.textContent = "Instalando atualização…";
+        return;
+    }
+  } catch (error) {
+    updateStatus.textContent = String(error);
+  }
+  updateButton.textContent = updateReady ? "Atualizar agora" : "Verificar atualizações";
+  updateButton.disabled = false;
+}
+
+updateButton.addEventListener("click", () => appUpdate(updateReady ? "install" : "check"));
+
 setPanel(!cfg.link); // sem link salvo: começa aberto
 if (cfg.link) connect(cfg.link);
+appUpdate("startup");

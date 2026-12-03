@@ -38,7 +38,9 @@ Com os dois workflows na branch padrão, abra **Actions**, escolha o workflow e 
 
 ## Atualização automática
 
-Os instaladores gerados pelo workflow **Release Windows em rascunho** incluem o endereço do repositório automaticamente. Depois que o repositório estiver público, o app consulta o último release estável ao abrir. Se houver uma versão mais nova, baixa `chat-reader-windows-x64-setup.exe`, confere o tamanho e o SHA-256 informado pelo GitHub e inicia o instalador. No Windows, o instalador fecha o app durante a atualização e o abre novamente ao concluir. [API de releases do GitHub](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+Os instaladores gerados pelo workflow **Release Windows em rascunho** incluem o endereço do repositório automaticamente. Depois que o repositório estiver público, o app consulta o último release estável toda vez que abre. Se encontrar uma versão mais nova, baixa o instalador em segundo plano e confere o tamanho e o SHA-256 informado pelo GitHub. Na próxima abertura, com acesso ao GitHub, o app confere o instalador baixado de novo e instala a atualização. O Windows reabre o app ao concluir. [API de releases do GitHub](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+
+Na engrenagem de configurações, **Verificar atualizações** consulta o GitHub e baixa a versão disponível. Quando o instalador estiver pronto, **Atualizar agora** inicia a instalação sem esperar pela próxima abertura.
 
 Para distribuir a atualização, aumente a versão em `src-tauri/tauri.conf.json`, gere um novo rascunho e publique-o como o release mais recente depois de revisar. O instalador usa o SHA-256 do GitHub sem assinatura digital. Quem instalou uma versão anterior sem o atualizador precisa instalar manualmente a primeira versão gerada pelo workflow de release. Builds locais e execuções manuais do **CI Windows** deixam a busca por atualizações desativada.
 
