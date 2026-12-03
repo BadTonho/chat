@@ -1,0 +1,51 @@
+name: Release Windows em rascunho
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Testar e gerar instalador de release
+    uses: ./.github/workflows/windows.yml
+    with:
+      enable_updates: true
+
+  draft:
+    name: Criar rascunho para revisão
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release-draft
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chat-reader-windows-x64
+          path: installer
+
+      - name: Criar release em rascunho
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          $tag = "v$env:VERSION"
+          $installer = Get-Item -LiteralPath 'installer/chat-reader-windows-x64-setup.exe'
+
+          $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name'
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao consultar os releases existentes.' }
+          if ($releases -ccontains $tag) { throw "Já existe um release ou rascunho para $tag." }
+
+          $refs = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref'
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao consultar as tags existentes.' }
+          if ($refs -ccontains "refs/tags/$tag") { throw "A tag $tag já existe. Use uma nova versão." }
+
+          gh release create $tag $installer.FullName --repo $env:GITHUB_REPOSITORY --draft `
+            --target $env:GITHUB_SHA --title "Chat Reader $tag" --notes 'Instalador Windows x64 para revisão.'
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar o release em rascunho.' }

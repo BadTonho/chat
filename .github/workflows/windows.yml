@@ -1,0 +1,74 @@
+name: CI Windows
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      enable_updates:
+        description: Habilitar atualização pelo GitHub no instalador de release
+        type: boolean
+        default: false
+    outputs:
+      version:
+        description: Versão do app compilado
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Testar e gerar instalador Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Preparar Rust
+        run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+
+      - name: Instalar dependências JavaScript
+        run: npm ci
+
+      - name: Verificar JavaScript
+        run: node --check src/main.js
+
+      - name: Testar Rust
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Ler versão do app
+        id: version
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Informe uma versão numérica no formato X.Y.Z.' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Gerar instalador NSIS
+        env:
+          CHAT_READER_UPDATE_REPOSITORY: ${{ inputs.enable_updates && github.repository || '' }}
+        run: npm run tauri -- build --ci --bundles nsis --target x86_64-pc-windows-msvc -- --locked
+
+      - name: Preparar instalador para distribuição
+        run: |
+          $installers = @(Get-ChildItem 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Era esperado um único instalador Windows.' }
+          Copy-Item -LiteralPath $installers[0].FullName -Destination 'src-tauri/target/chat-reader-windows-x64-setup.exe'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chat-reader-windows-x64
+          path: src-tauri/target/chat-reader-windows-x64-setup.exe
+          if-no-files-found: error
+          overwrite: true
+

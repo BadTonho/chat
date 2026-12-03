@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <title>Chat Reader</title>
+    <script type="module" src="main.js" defer></script>
+  </head>
+  <body>
+    <header id="bar">
+      <div id="top">
+        <span id="status" class="off" title="Status"></span>
+        <button id="gear" type="button" title="Configurações">⚙</button>
+      </div>
+      <div id="panel">
+        <form id="form">
+          <input id="link" type="text" placeholder="Cole o link do chat" autocomplete="off" spellcheck="false" />
+          <button type="submit">Conectar</button>
+        </form>
+        <div class="tools">
+          <label>Fonte
+            <select id="font-family">
+              <option value='"Segoe UI", sans-serif'>Segoe UI</option>
+              <option value="Arial, sans-serif">Arial</option>
+              <option value="Verdana, sans-serif">Verdana</option>
+              <option value='"Trebuchet MS", sans-serif'>Trebuchet MS</option>
+              <option value="Georgia, serif">Georgia</option>
+              <option value='"Times New Roman", serif'>Times New Roman</option>
+              <option value="Consolas, monospace">Consolas</option>
+            </select>
+          </label>
+          <label>Tamanho <input id="font" type="range" min="10" max="32" step="1" /></label>
+        </div>
+        <div class="tools">
+          <label>Opac. <input id="opacity" type="range" min="10" max="100" step="5" /></label>
+          <label title="Quantas mensagens ficam na tela">Msgs <input id="maxmsgs" type="number" min="50" max="2000" step="50" /></label>
+          <button id="overlay" type="button" title="Overlay (sem borda, sempre no topo)">Overlay</button>
+        </div>
+        <div id="error" hidden></div>
+      </div>
+    </header>
+    <main id="list"></main>
+  </body>
+</html>
