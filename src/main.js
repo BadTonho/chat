@@ -11,6 +11,20 @@ const $ = (id) => document.getElementById(id);
 const list = $("list");
 const root = document.documentElement;
 const fontFamily = $("font-family");
+const messagePosition = $("message-position");
+messagePosition.value = localStorage.getItem("messagePosition") === "top" ? "top" : "bottom";
+list.dataset.messagePosition = messagePosition.value;
+
+function isNearLatestMessage() {
+  const distance = messagePosition.value === "top"
+    ? list.scrollTop
+    : list.scrollHeight - list.clientHeight - list.scrollTop;
+  return distance <= 20;
+}
+
+function scrollToLatestMessage() {
+  list.scrollTop = messagePosition.value === "top" ? 0 : list.scrollHeight;
+}
 
 // ---- configurações salvas ----
 const cfg = {
@@ -19,9 +33,11 @@ const cfg = {
   opacity: Number(localStorage.getItem("opacity")) || 90,
 };
 function applyStyle() {
+  const followLatest = isNearLatestMessage();
   root.style.setProperty("--font", cfg.font + "px");
   root.style.setProperty("--alpha", cfg.opacity / 100);
   list.style.fontFamily = fontFamily.value;
+  if (followLatest) scrollToLatestMessage();
 }
 $("link").value = cfg.link;
 $("font").value = cfg.font;
@@ -32,13 +48,23 @@ applyStyle();
 $("maxmsgs").value = maxMsgs;
 
 function trim() {
-  while (list.childElementCount > maxMsgs) list.firstElementChild.remove();
+  const oldest = messagePosition.value === "top" ? "lastElementChild" : "firstElementChild";
+  while (list.childElementCount > maxMsgs) list[oldest].remove();
 }
 $("maxmsgs").addEventListener("change", (e) => {
+  const followLatest = isNearLatestMessage();
   maxMsgs = clampMax(e.target.value);
   e.target.value = maxMsgs;
   localStorage.setItem("maxmsgs", maxMsgs);
   trim();
+  if (followLatest) scrollToLatestMessage();
+});
+
+messagePosition.addEventListener("change", () => {
+  localStorage.setItem("messagePosition", messagePosition.value);
+  list.dataset.messagePosition = messagePosition.value;
+  list.replaceChildren(...Array.from(list.children).reverse());
+  scrollToLatestMessage();
 });
 
 $("font").addEventListener("input", (e) => {
@@ -52,15 +78,9 @@ $("opacity").addEventListener("input", (e) => {
   applyStyle();
 });
 
-// ---- mensagens ----
-let stick = true;
-list.addEventListener("scroll", () => {
-  stick = list.scrollTop + list.clientHeight >= list.scrollHeight - 20;
-});
 fontFamily.addEventListener("change", () => {
   localStorage.setItem("fontFamily", fontFamily.value);
   applyStyle();
-  if (stick) list.scrollTop = list.scrollHeight;
 });
 
 // ---- ícones das plataformas (SVG inline, sem requisições) ----
@@ -115,6 +135,8 @@ function readable(hex) {
 }
 
 function render(msgs) {
+  const followLatest = isNearLatestMessage();
+  const newestFirst = messagePosition.value === "top";
   const frag = document.createDocumentFragment();
   for (const m of msgs) {
     const row = document.createElement("div");
@@ -133,11 +155,13 @@ function render(msgs) {
     const t = document.createElement("span");
     t.textContent = ": " + m.text; // textContent: nunca interpreta HTML
     row.append(a, t);
-    frag.append(row);
+    if (newestFirst) frag.prepend(row);
+    else frag.append(row);
   }
-  list.append(frag);
+  if (newestFirst) list.prepend(frag);
+  else list.append(frag);
   trim();
-  if (stick) list.scrollTop = list.scrollHeight;
+  if (followLatest) scrollToLatestMessage();
 }
 
 listen("chat-messages", (e) => render(e.payload));
@@ -158,7 +182,9 @@ function showError(msg) {
 // ---- painel (engrenagem) ----
 const bar = $("bar");
 function setPanel(open) {
+  const followLatest = isNearLatestMessage();
   bar.classList.toggle("collapsed", !open);
+  if (followLatest) scrollToLatestMessage();
 }
 $("gear").addEventListener("click", () => setPanel(bar.classList.contains("collapsed")));
 
@@ -183,8 +209,10 @@ $("form").addEventListener("submit", (e) => {
 // ---- overlay ----
 let overlay = false;
 $("overlay").addEventListener("click", async () => {
+  const followLatest = isNearLatestMessage();
   overlay = !overlay;
   document.body.classList.toggle("overlay", overlay);
+  if (followLatest) scrollToLatestMessage();
   await invoke("set_overlay", { on: overlay });
 });
 window.addEventListener("keydown", async (e) => {
